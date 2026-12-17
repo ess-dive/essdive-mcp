@@ -66,6 +66,7 @@ import json
 import csv
 import re
 import logging
+import secrets
 import traceback
 from collections.abc import Mapping
 from contextlib import asynccontextmanager, suppress
@@ -111,9 +112,10 @@ query (query="Alaska") or a bounding box. Avoid keywords for places: it \
 matches a curated field exactly, so it misses most datasets. Every query word \
 must match, so drop words that are not essential if a search comes back small.
 
-This stores session pagination state; when the user asks for more, next page, \
-previous page, or continued results from this search, call next-search-page \
-or previous-search-page instead of repeating the search.
+Results with more pages end with a handle. When the user asks for more, next \
+page, previous page, or continued results, call next-search-page or \
+previous-search-page with that handle instead of repeating the search. Handles \
+expire after 30 minutes without use.
 
 Examples:
   query="permafrost" and page_size=10
@@ -190,6 +192,18 @@ SearchSortParam = Annotated[Optional[str], Field(description=(
 ))]
 SearchRowStartParam = Annotated[Optional[int], Field(description=(
     "Legacy row number to start on when not using cursor pagination."
+))]
+SearchHandleParam = Annotated[Optional[str], Field(description=(
+    "The handle from a search-datasets result, which names that search. Pass "
+    "it to page through that search; clients without an MCP session, such as "
+    "those on the 2026-07-28 protocol, must. Omit it to use the most recent "
+    "search in this session."
+))]
+VersionsHandleParam = Annotated[Optional[str], Field(description=(
+    "The handle from a get-dataset-versions result, which names that version "
+    "history. Pass it to page through that history; clients without an MCP "
+    "session, such as those on the 2026-07-28 protocol, must. Omit it to use "
+    "the most recent request in this session."
 ))]
 DeepDiveDoiParam = Annotated[str, Field(
     description="The dataset DOI, with or without the doi: prefix."
@@ -413,13 +427,6 @@ def _mcp_context_session_id(ctx: Optional[Context]) -> str:
     # hands one caller another caller's search chain. Mint a fresh key instead:
     # pagination cannot chain, but it can never cross over either.
     return f"unidentified:{uuid4()}"
-
-
-def _mcp_context_request_id(ctx: Optional[Context]) -> str:
-    """Return the request ID from the typed MCP server context."""
-    if ctx is None:
-        raise ValueError("MCP request context is required for pagination state.")
-    return ctx.request_id
 
 
 def _default_dataset_search_is_public(api_token: Optional[str]) -> Optional[bool]:
@@ -770,9 +777,23 @@ class PaginationStateStore:
         self.active_search_by_session: Dict[str, str] = {}
         self.versions_by_session: Dict[str, Dict[str, VersionsPaginationState]] = {}
         self.active_versions_by_session: Dict[str, str] = {}
+        # Which session each chain is filed under, keyed by its handle (the
+        # chain's state_id). Paging by handle needs no session, which is how
+        # clients without protocol sessions (MCP 2026-07-28) continue a chain.
+        self.search_handle_sessions: Dict[str, str] = {}
+        self.versions_handle_sessions: Dict[str, str] = {}
         self._ttl_seconds = ttl_seconds
         self._time_fn = time_fn
         self._lock = RLock()
+
+    @staticmethod
+    def new_handle(kind: str) -> str:
+        """Mint an unguessable handle for a new pagination chain.
+
+        A handle is all a caller needs to page a chain, so it must not be
+        derivable from anything a caller sends, such as a request id.
+        """
+        return f"{kind}_{secrets.token_urlsafe(16)}"
 
     def clear_session(self, session_id: str) -> None:
         """Remove all stored pagination state for a single session."""
@@ -781,6 +802,10 @@ class PaginationStateStore:
             self.active_search_by_session.pop(session_id, None)
             self.versions_by_session.pop(session_id, None)
             self.active_versions_by_session.pop(session_id, None)
+            for index in (self.search_handle_sessions, self.versions_handle_sessions):
+                for handle, owner in list(index.items()):
+                    if owner == session_id:
+                        del index[handle]
 
     def clear_all(self) -> None:
         """Remove all stored pagination state."""
@@ -789,6 +814,8 @@ class PaginationStateStore:
             self.active_search_by_session.clear()
             self.versions_by_session.clear()
             self.active_versions_by_session.clear()
+            self.search_handle_sessions.clear()
+            self.versions_handle_sessions.clear()
 
     def prune_expired(self) -> int:
         """Remove idle pagination state and return the number of entries deleted."""
@@ -802,6 +829,8 @@ class PaginationStateStore:
             for state_id, state in list(states.items()):
                 if now - state.last_touched_monotonic >= self._ttl_seconds:
                     del states[state_id]
+                    if self.search_handle_sessions.get(state_id) == session_id:
+                        del self.search_handle_sessions[state_id]
                     expired_count += 1
             active_state_id = self.active_search_by_session.get(session_id)
             if active_state_id and active_state_id not in states:
@@ -813,6 +842,8 @@ class PaginationStateStore:
             for state_id, state in list(states.items()):
                 if now - state.last_touched_monotonic >= self._ttl_seconds:
                     del states[state_id]
+                    if self.versions_handle_sessions.get(state_id) == session_id:
+                        del self.versions_handle_sessions[state_id]
                     expired_count += 1
             active_state_id = self.active_versions_by_session.get(session_id)
             if active_state_id and active_state_id not in states:
@@ -849,24 +880,55 @@ class PaginationStateStore:
                 last_touched_monotonic=now,
             )
             self.active_search_by_session[session_id] = state_id
+            self.search_handle_sessions[state_id] = session_id
+
+    def _locate_locked(
+        self,
+        kind: str,
+        session_id: Optional[str],
+        handle: Optional[str],
+    ) -> tuple[Optional[str], Optional[str]]:
+        """Return (owner session, state_id) for a handle, or the session's active chain."""
+        by_session = getattr(self, f"{kind}_by_session")
+        if handle:
+            owner = getattr(self, f"{kind}_handle_sessions").get(handle)
+            if owner is None or handle not in by_session.get(owner, {}):
+                return None, None
+            return owner, handle
+        if session_id is None:
+            return None, None
+        return session_id, getattr(self, f"active_{kind}_by_session").get(session_id)
 
     def get_search_followup(
         self,
-        session_id: str,
+        session_id: Optional[str],
         direction: str,
         *,
         format_override: Optional[str] = None,
+        handle: Optional[str] = None,
     ) -> tuple[str, Dict[str, Any], Dict[str, List[str]], str]:
+        """Return the next or previous request for a search chain.
+
+        With a handle, continue that chain whichever session it belongs to;
+        an unknown handle is an error, never a fall back to another search.
+        Without one, continue the session's most recent search.
+        """
         now = self._time_fn()
         with self._lock:
             self._prune_expired_locked(now)
-            active_state_id = self.active_search_by_session.get(session_id)
-            session_states = self.search_by_session.get(session_id) or {}
+            owner, active_state_id = self._locate_locked("search", session_id, handle)
+            session_states = (self.search_by_session.get(owner) or {}) if owner else {}
             search_state = (
                 session_states.get(active_state_id) if active_state_id else None
             )
             if not search_state:
-                raise ValueError("No prior dataset search is available for pagination.")
+                if handle:
+                    raise ValueError(_unknown_handle_message(handle, "search-datasets"))
+                raise ValueError(
+                    "No prior dataset search is available for pagination. Pass "
+                    "the handle from the search-datasets result, or run the "
+                    "search again."
+                )
 
             cursor = (
                 search_state.next_cursor
@@ -875,7 +937,7 @@ class PaginationStateStore:
             )
             if not cursor:
                 raise ValueError(
-                    f"No {direction} page is available for the most recent dataset search."
+                    f"No {direction} page is available for this dataset search."
                 )
 
             search_state.last_touched_monotonic = now
@@ -914,25 +976,37 @@ class PaginationStateStore:
                 last_touched_monotonic=now,
             )
             self.active_versions_by_session[session_id] = state_id
+            self.versions_handle_sessions[state_id] = session_id
 
     def get_versions_followup(
         self,
-        session_id: str,
+        session_id: Optional[str],
         direction: str,
         *,
         format_override: Optional[str] = None,
+        handle: Optional[str] = None,
     ) -> tuple[str, str, str, str]:
+        """Return the identifier and cursor for the next or previous versions page.
+
+        Handles work as in get_search_followup.
+        """
         now = self._time_fn()
         with self._lock:
             self._prune_expired_locked(now)
-            active_state_id = self.active_versions_by_session.get(session_id)
-            session_states = self.versions_by_session.get(session_id) or {}
+            owner, active_state_id = self._locate_locked("versions", session_id, handle)
+            session_states = (self.versions_by_session.get(owner) or {}) if owner else {}
             versions_state = (
                 session_states.get(active_state_id) if active_state_id else None
             )
             if not versions_state:
+                if handle:
+                    raise ValueError(
+                        _unknown_handle_message(handle, "get-dataset-versions")
+                    )
                 raise ValueError(
-                    "No prior dataset-version request is available for pagination."
+                    "No prior dataset-version request is available for pagination. "
+                    "Pass the handle from the get-dataset-versions result, or run "
+                    "that request again."
                 )
 
             cursor = (
@@ -942,7 +1016,7 @@ class PaginationStateStore:
             )
             if not cursor:
                 raise ValueError(
-                    f"No {direction} page is available for the most recent dataset-version request."
+                    f"No {direction} page is available for this dataset-version request."
                 )
 
             versions_state.last_touched_monotonic = now
@@ -952,6 +1026,53 @@ class PaginationStateStore:
                 cursor,
                 format_override or versions_state.format_type,
             )
+
+    def record_search_page(
+        self, handle: str, *, format_type: str, result: Dict[str, Any]
+    ) -> None:
+        """Store the cursors of a page just fetched for a search chain.
+
+        The chain stays where it is filed, so this needs no session id. That
+        matters for callers without a session, whose session key changes on
+        every request.
+        """
+        self._record_page("search", handle, format_type=format_type, result=result)
+
+    def record_versions_page(
+        self, handle: str, *, format_type: str, result: Dict[str, Any]
+    ) -> None:
+        """Store the cursors of a page just fetched for a versions chain."""
+        self._record_page("versions", handle, format_type=format_type, result=result)
+
+    def _record_page(
+        self, kind: str, handle: str, *, format_type: str, result: Dict[str, Any]
+    ) -> None:
+        now = self._time_fn()
+        with self._lock:
+            owner, state_id = self._locate_locked(kind, None, handle)
+            if owner is None or state_id is None:
+                # Expired between fetching the page and recording it. The
+                # caller still gets this page; the next call says to start over.
+                return
+            state = getattr(self, f"{kind}_by_session")[owner][state_id]
+            state.format_type = format_type
+            state.next_cursor = result.get("nextCursor")
+            state.previous_cursor = result.get("previousCursor")
+            state.last_touched_monotonic = now
+            getattr(self, f"active_{kind}_by_session")[owner] = state_id
+
+
+def _unknown_handle_message(handle: str, start_tool: str) -> str:
+    """Explain an unusable handle so the caller can recover by starting again."""
+    return (
+        f"Handle {handle!r} is unknown or has expired. Handles expire after "
+        f"{_pagination_ttl_minutes()} minutes without use, and do not survive a "
+        f"server restart. Run {start_tool} again to get a new handle."
+    )
+
+
+def _pagination_ttl_minutes() -> int:
+    return int(PAGINATION_STATE_TTL_SECONDS // 60)
 
 
 async def _run_pagination_state_cleanup(
@@ -1158,12 +1279,18 @@ def _pagination_tool_note(
     next_tool: str,
     previous_tool: str,
 ) -> str:
-    """Return a cursor-free note that points agents to stateful page tools."""
+    """Return a cursor-free note that points agents to stateful page tools.
+
+    When the result carries a handle, the note gives the exact argument to
+    pass, since clients without an MCP session cannot page without it.
+    """
+    handle = result.get("handle")
+    argument = f' with handle="{handle}"' if handle else ""
     actions = []
     if result.get("nextCursor"):
-        actions.append(f"use `{next_tool}` for the next page")
+        actions.append(f"use `{next_tool}`{argument} for the next page")
     if result.get("previousCursor"):
-        actions.append(f"use `{previous_tool}` for the previous page")
+        actions.append(f"use `{previous_tool}`{argument} for the previous page")
     if not actions:
         return ""
     return f"\n\nMore paged results are available; {' or '.join(actions)}."
@@ -3808,14 +3935,16 @@ def main():
                 search_kwargs=search_kwargs,
                 local_filters=local_filters,
             )
+            handle = pagination_store.new_handle("search")
             pagination_store.save_search(
                 session_id=_mcp_context_session_id(ctx),
-                state_id=_mcp_context_request_id(ctx),
+                state_id=handle,
                 search_kwargs=search_kwargs,
                 local_filters=local_filters,
                 format_type=format,
                 result=result,
             )
+            result["handle"] = handle
 
             # Format the results
             formatted = client.format_results(result, format)
@@ -3858,23 +3987,30 @@ def main():
             )
 
     @register_tool("next-search-page")
-    async def next_search_page(format: FormatOverrideParam = None, ctx: Context = None) -> str:
+    async def next_search_page(
+        handle: SearchHandleParam = None,
+        format: FormatOverrideParam = None,
+        ctx: Context = None,
+    ) -> str:
         """
-        Show the next page of the most recent dataset search in this MCP session.
+        Show the next page of a dataset search.
 
         Use this for user requests like more, next page, continue, or show more
-        results after search-datasets; do not repeat the original search. It
-        reuses the stored filters and paging context, so callers do not manage
-        pagination cursors directly.
+        results after search-datasets; do not repeat the original search. Pass
+        the handle from the search result. It reuses that search's filters and
+        paging context, so callers do not manage pagination cursors directly.
 
         Returns:
             Formatted next page of dataset search results
         """
-        LOGGER.debug("Tool next-search-page called format=%s", format)
+        LOGGER.debug("Tool next-search-page called handle=%r format=%s", handle, format)
         try:
             state_id, search_kwargs, local_filters, format_type = (
                 pagination_store.get_search_followup(
-                    _mcp_context_session_id(ctx), "next", format_override=format
+                    None if handle else _mcp_context_session_id(ctx),
+                    "next",
+                    format_override=format,
+                    handle=handle,
                 )
             )
             result = await _execute_dataset_search_request(
@@ -3882,14 +4018,10 @@ def main():
                 search_kwargs=search_kwargs,
                 local_filters=local_filters,
             )
-            pagination_store.save_search(
-                session_id=_mcp_context_session_id(ctx),
-                state_id=state_id,
-                search_kwargs=search_kwargs,
-                local_filters=local_filters,
-                format_type=format_type,
-                result=result,
+            pagination_store.record_search_page(
+                state_id, format_type=format_type, result=result
             )
+            result["handle"] = state_id
             formatted = client.format_results(result, format_type)
             return _render_formatted_output(formatted, format_type)
         except Exception as exc:
@@ -3897,40 +4029,45 @@ def main():
                 "next-search-page",
                 exc,
                 verbose=verbose_mode,
-                context=_context_without_none({"format": format}),
+                context=_context_without_none({"handle": handle, "format": format}),
             )
 
     @register_tool("previous-search-page")
-    async def previous_search_page(format: FormatOverrideParam = None, ctx: Context = None) -> str:
+    async def previous_search_page(
+        handle: SearchHandleParam = None,
+        format: FormatOverrideParam = None,
+        ctx: Context = None,
+    ) -> str:
         """
-        Show the previous page of the most recent dataset search in this MCP session.
+        Show the previous page of a dataset search.
 
         Use this when the user asks to go back, previous page, or show earlier
-        results from the active search. It reuses the stored filters and paging
-        context, so callers do not manage pagination cursors directly.
+        results from a search. Pass the handle from the search result. It reuses
+        that search's filters and paging context, so callers do not manage
+        pagination cursors directly.
 
         Returns:
             Formatted previous page of dataset search results
         """
-        LOGGER.debug("Tool previous-search-page called format=%s", format)
+        LOGGER.debug("Tool previous-search-page called handle=%r format=%s", handle, format)
         try:
             state_id, search_kwargs, local_filters, format_type = (
                 pagination_store.get_search_followup(
-                    _mcp_context_session_id(ctx), "previous", format_override=format)
+                    None if handle else _mcp_context_session_id(ctx),
+                    "previous",
+                    format_override=format,
+                    handle=handle,
+                )
             )
             result = await _execute_dataset_search_request(
                 client,
                 search_kwargs=search_kwargs,
                 local_filters=local_filters,
             )
-            pagination_store.save_search(
-                session_id=_mcp_context_session_id(ctx),
-                state_id=state_id,
-                search_kwargs=search_kwargs,
-                local_filters=local_filters,
-                format_type=format_type,
-                result=result,
+            pagination_store.record_search_page(
+                state_id, format_type=format_type, result=result
             )
+            result["handle"] = state_id
             formatted = client.format_results(result, format_type)
             return _render_formatted_output(formatted, format_type)
         except Exception as exc:
@@ -3938,7 +4075,7 @@ def main():
                 "previous-search-page",
                 exc,
                 verbose=verbose_mode,
-                context=_context_without_none({"format": format}),
+                context=_context_without_none({"handle": handle, "format": format}),
             )
 
     @register_tool("get-dataset")
@@ -4199,10 +4336,11 @@ def main():
         """
         List visible versions of a specific dataset from newest to oldest.
 
-        This stores session pagination state. When the user asks for more
+        Results with more pages end with a handle. When the user asks for more
         versions, the next page, the previous page, or to continue this same
         version history, call `next-dataset-versions-page` or
-        `previous-dataset-versions-page` instead of repeating this request.
+        `previous-dataset-versions-page` with that handle instead of repeating
+        this request. Handles expire after 30 minutes without use.
 
         Examples:
             get-dataset-versions with id="doi:10.15485/2529445"
@@ -4225,13 +4363,15 @@ def main():
                 page_size=page_size,
                 cursor=cursor,
             )
+            handle = pagination_store.new_handle("versions")
             pagination_store.save_versions(
                 session_id=_mcp_context_session_id(ctx),
-                state_id=_mcp_context_request_id(ctx),
+                state_id=handle,
                 identifier=id,
                 format_type=format,
                 result=result,
             )
+            result["handle"] = handle
             formatted = client.format_dataset_versions(result, format)
             return _render_formatted_output(formatted, format)
 
@@ -4251,34 +4391,44 @@ def main():
             )
 
     @register_tool("next-dataset-versions-page")
-    async def next_dataset_versions_page(format: FormatOverrideParam = None, ctx: Context = None) -> str:
+    async def next_dataset_versions_page(
+        handle: VersionsHandleParam = None,
+        format: FormatOverrideParam = None,
+        ctx: Context = None,
+    ) -> str:
         """
-        Show the next page of the most recent dataset-version history request.
+        Show the next page of a dataset's version history.
 
         Use this for more, next page, or continue requests after
-        get-dataset-versions. It reuses the stored paging context, so callers do
-        not manage pagination cursors directly.
+        get-dataset-versions. Pass the handle from that result. It reuses the
+        stored paging context, so callers do not manage pagination cursors
+        directly.
 
         Returns:
             Formatted next page of dataset version history
         """
-        LOGGER.debug("Tool next-dataset-versions-page called format=%s", format)
+        LOGGER.debug(
+            "Tool next-dataset-versions-page called handle=%r format=%s",
+            handle,
+            format,
+        )
         try:
             state_id, identifier, cursor_value, format_type = (
                 pagination_store.get_versions_followup(
-                    _mcp_context_session_id(ctx), "next", format_override=format)
+                    None if handle else _mcp_context_session_id(ctx),
+                    "next",
+                    format_override=format,
+                    handle=handle,
+                )
             )
             result = await client.get_dataset_versions(
                 identifier,
                 cursor=cursor_value,
             )
-            pagination_store.save_versions(
-                session_id=_mcp_context_session_id(ctx),
-                state_id=state_id,
-                identifier=identifier,
-                format_type=format_type,
-                result=result,
+            pagination_store.record_versions_page(
+                state_id, format_type=format_type, result=result
             )
+            result["handle"] = state_id
             formatted = client.format_dataset_versions(result, format_type)
             return _render_formatted_output(formatted, format_type)
         except Exception as exc:
@@ -4286,38 +4436,48 @@ def main():
                 "next-dataset-versions-page",
                 exc,
                 verbose=verbose_mode,
-                context=_context_without_none({"format": format}),
+                context=_context_without_none({"handle": handle, "format": format}),
             )
 
     @register_tool("previous-dataset-versions-page")
-    async def previous_dataset_versions_page(format: FormatOverrideParam = None, ctx: Context = None) -> str:
+    async def previous_dataset_versions_page(
+        handle: VersionsHandleParam = None,
+        format: FormatOverrideParam = None,
+        ctx: Context = None,
+    ) -> str:
         """
-        Show the previous page of the most recent dataset-version history request.
+        Show the previous page of a dataset's version history.
 
         Use this when the user asks to go back or show earlier version-history
-        results. It reuses the stored paging context, so callers do not manage
-        pagination cursors directly.
+        results. Pass the handle from the get-dataset-versions result. It reuses
+        the stored paging context, so callers do not manage pagination cursors
+        directly.
 
         Returns:
             Formatted previous page of dataset version history
         """
-        LOGGER.debug("Tool previous-dataset-versions-page called format=%s", format)
+        LOGGER.debug(
+            "Tool previous-dataset-versions-page called handle=%r format=%s",
+            handle,
+            format,
+        )
         try:
             state_id, identifier, cursor_value, format_type = (
                 pagination_store.get_versions_followup(
-                    _mcp_context_session_id(ctx), "previous", format_override=format)
+                    None if handle else _mcp_context_session_id(ctx),
+                    "previous",
+                    format_override=format,
+                    handle=handle,
+                )
             )
             result = await client.get_dataset_versions(
                 identifier,
                 cursor=cursor_value,
             )
-            pagination_store.save_versions(
-                session_id=_mcp_context_session_id(ctx),
-                state_id=state_id,
-                identifier=identifier,
-                format_type=format_type,
-                result=result,
+            pagination_store.record_versions_page(
+                state_id, format_type=format_type, result=result
             )
+            result["handle"] = state_id
             formatted = client.format_dataset_versions(result, format_type)
             return _render_formatted_output(formatted, format_type)
         except Exception as exc:
@@ -4325,7 +4485,7 @@ def main():
                 "previous-dataset-versions-page",
                 exc,
                 verbose=verbose_mode,
-                context=_context_without_none({"format": format}),
+                context=_context_without_none({"handle": handle, "format": format}),
             )
 
     @register_tool("parse-flmd-file")

@@ -769,19 +769,26 @@ Example result excerpt:
 
 If your client supports direct tool calling, these examples map closely to the available tools.
 
-For conversational pagination, use the stateful next/previous page tools after
-the first search or version-history request. If a user asks for "more", "next
+For conversational pagination, use the next/previous page tools after the
+first search or version-history request. If a user asks for "more", "next
 page", "continue", or "previous", call `next-search-page`,
 `previous-search-page`, `next-dataset-versions-page`, or
 `previous-dataset-versions-page` instead of repeating the original request.
+
+When there are more pages, the result ends with a handle, such as
+`handle="search_..."`, and raw output carries it as a `handle` key. Pass it to
+the page tools to name the search or version history to continue. Clients
+without an MCP session, such as those using the 2026-07-28 protocol over HTTP,
+must pass it; others may omit it to continue their most recent request. Handles
+expire after 30 minutes without use.
 
 ```text
 search-datasets with query="wildfire recovery" and page_size=5
 search-datasets with query="BIONTE" and sort="name:asc" and page_size=3
 search-datasets with query="BIONTE" and sort="name:asc" and cursor="PASTE_NEXT_CURSOR_HERE"
 search-datasets with query="BIONTE" and sort="name:asc" and page_size=3 and format="raw"
-next-search-page
-previous-search-page
+next-search-page with handle="search_..."
+previous-search-page with handle="search_..."
 search-datasets with begin_date="2020" and end_date="2021" and format="detailed"
 search-datasets with bbox=[38.9187, -106.9532, 38.9263, -106.9451]
 search-datasets with lat=38.8747 and lon=-76.5519 and radius=100
@@ -795,8 +802,8 @@ generate-data-citation with id="doi:10.15485/3014404" and access_date="2026-05-0
 generate-data-citation with id="doi:10.1038/nature12373" and access_date="2026-05-06"
 get-dataset-versions with id="doi:10.15485/2529445" and page_size=2
 get-dataset-versions with id="doi:10.15485/2529445" and cursor="PASTE_NEXT_CURSOR_HERE"
-next-dataset-versions-page
-previous-dataset-versions-page
+next-dataset-versions-page with handle="versions_..."
+previous-dataset-versions-page with handle="versions_..."
 get-dataset-status with id="ess-dive-f78cb03d11550da-20260309T160313214"
 get-dataset-permissions with id="ess-dive-165671432ae620e-20250908T210722395"
 doi-to-essdive-id with doi="10.15485/2587853"

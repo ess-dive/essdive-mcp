@@ -101,10 +101,10 @@ search-datasets with query="BIONTE" and page_size=10 and format="raw"
 generate-data-citation with dataset_metadata=PASTE_RAW_SEARCH_RESULTS and access_date="2026-05-06"
 ```
 
-After a stateful page tool:
+After a page tool:
 
 ```
-next-search-page with format="raw"
+next-search-page with handle="search_..." and format="raw"
 generate-data-citation with dataset_metadata=PASTE_RAW_NEXT_PAGE_RESULTS and access_date="2026-05-06"
 ```
 

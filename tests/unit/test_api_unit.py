@@ -615,6 +615,111 @@ class TestPaginationStateStore:
 
         assert "session-a" not in store.search_by_session
         assert "session-a" not in store.versions_by_session
+        assert store.search_handle_sessions == {}
+        assert store.versions_handle_sessions == {}
+
+
+class TestPaginationHandles:
+    """Handles name a chain directly, for callers with no MCP session (#55)."""
+
+    @staticmethod
+    def _save_search(store, session_id, handle, cursor):
+        store.save_search(
+            session_id=session_id,
+            state_id=handle,
+            search_kwargs={"text": handle},
+            local_filters={},
+            format_type="summary",
+            result={"nextCursor": cursor, "previousCursor": None},
+        )
+
+    def test_new_handles_are_unique_and_say_what_they_name(self):
+        handles = {PaginationStateStore.new_handle("search") for _ in range(200)}
+        assert len(handles) == 200
+        assert all(handle.startswith("search_") for handle in handles)
+        # 16 random bytes, so a handle cannot be guessed.
+        assert all(len(handle) >= len("search_") + 22 for handle in handles)
+
+    def test_a_handle_finds_its_chain_from_any_session(self):
+        store = PaginationStateStore()
+        self._save_search(store, "session-a", "search_a", "next-a")
+
+        state_id, kwargs, _, _ = store.get_search_followup(
+            "some-other-session", "next", handle="search_a"
+        )
+
+        assert state_id == "search_a"
+        assert kwargs["cursor"] == "next-a"
+
+    def test_a_handle_wins_over_the_sessions_most_recent_search(self):
+        store = PaginationStateStore()
+        self._save_search(store, "session-a", "search_old", "next-old")
+        self._save_search(store, "session-a", "search_new", "next-new")
+
+        _, kwargs, _, _ = store.get_search_followup(
+            "session-a", "next", handle="search_old"
+        )
+
+        assert kwargs["text"] == "search_old"
+
+    def test_an_unknown_handle_never_falls_back_to_another_search(self):
+        store = PaginationStateStore()
+        self._save_search(store, "session-a", "search_a", "next-a")
+
+        with pytest.raises(ValueError, match="unknown or has expired"):
+            store.get_search_followup("session-a", "next", handle="search_typo")
+
+    def test_recording_a_page_moves_the_chain_without_a_session(self):
+        store = PaginationStateStore()
+        self._save_search(store, "session-a", "search_a", "next-a")
+
+        store.record_search_page(
+            "search_a",
+            format_type="detailed",
+            result={"nextCursor": "next-b", "previousCursor": "prev-b"},
+        )
+
+        assert list(store.search_by_session) == ["session-a"]
+        _, kwargs, _, format_type = store.get_search_followup(
+            None, "previous", handle="search_a"
+        )
+        assert kwargs["cursor"] == "prev-b"
+        assert format_type == "detailed"
+
+    def test_expiry_removes_the_handle(self):
+        current_time = 100.0
+        store = PaginationStateStore(ttl_seconds=30.0, time_fn=lambda: current_time)
+        self._save_search(store, "session-a", "search_a", "next-a")
+        store.save_versions(
+            session_id="session-a",
+            state_id="versions_a",
+            identifier="doi:10.1234/example",
+            format_type="summary",
+            result={"nextCursor": "next-v", "previousCursor": None},
+        )
+
+        current_time = 131.0
+
+        assert store.prune_expired() == 2
+        assert store.search_handle_sessions == {}
+        assert store.versions_handle_sessions == {}
+        with pytest.raises(ValueError, match="unknown or has expired"):
+            store.get_search_followup(None, "next", handle="search_a")
+
+    def test_recording_a_page_for_an_expired_handle_is_harmless(self):
+        store = PaginationStateStore()
+
+        store.record_search_page(
+            "search_gone", format_type="summary", result={"nextCursor": "x"}
+        )
+
+        assert store.search_by_session == {}
+
+    def test_creation_tools_state_how_long_handles_last(self):
+        minutes = int(main_module.PAGINATION_STATE_TTL_SECONDS // 60)
+        tools = _all_tools()
+        for name in ("search-datasets", "get-dataset-versions"):
+            assert f"expire after {minutes} minutes" in tools[name].description, name
 
 
 class TestToolErrorPayload:

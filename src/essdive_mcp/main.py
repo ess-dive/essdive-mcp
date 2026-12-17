@@ -3514,12 +3514,16 @@ def _summarize_essdeepdive_file_response(result: Dict[str, Any]) -> Dict[str, An
     fields = result.get("fields")
     if isinstance(fields, list):
         summary["total_fields"] = len(fields)
-        summary["field_names"] = [f.get("fieldName") for f in fields]
+        # Current API uses field_name; keep the older fieldName as a fallback.
+        summary["field_names"] = [
+            f.get("field_name") or f.get("fieldName") for f in fields
+        ]
 
     download = result.get("data_download")
     if isinstance(download, dict):
         summary["download_info"] = {
-            "content_size_bytes": download.get("contentSize"),
+            # The API reports contentSize in kilobytes, not bytes.
+            "content_size_kb": download.get("contentSize"),
             "encoding_format": download.get("encodingFormat")
             or download.get("encoding_format"),
             "content_url": download.get("contentUrl")

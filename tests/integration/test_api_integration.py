@@ -13,6 +13,7 @@ from essdive_mcp.main import (
     get_ess_deepdive_dataset,
     get_ess_deepdive_file,
     search_ess_deepdive,
+    _summarize_essdeepdive_file_response,
 )
 
 
@@ -355,6 +356,11 @@ def test_get_ess_deepdive_file_live_from_search_result(
     assert file_response["doi"] == first["doi"]
     assert file_response["data_file"] == first["data_file"]
     assert isinstance(file_response.get("fields"), list)
+
+    summary = _summarize_essdeepdive_file_response(file_response)
+    assert summary["total_fields"] == len(file_response["fields"])
+    assert summary["total_fields"] > 0
+    assert all(summary["field_names"]), "every field should have a name"
 
 
 def test_essdeepdive_download_metadata_live(

@@ -2900,7 +2900,7 @@ class TestSearchEssDeepDive:
         mock_response = {
             "results": [
                 {
-                    "fieldName": "temperature",
+                    "field_name": "temperature",
                     "fieldDefinition": "Temperature measurement",
                     "recordCount": 1000,
                     "doi": "10.1234/test"
@@ -2921,7 +2921,7 @@ class TestSearchEssDeepDive:
 
             assert result["pageCount"] == 1
             assert len(result["results"]) == 1
-            assert result["results"][0]["fieldName"] == "temperature"
+            assert result["results"][0]["field_name"] == "temperature"
             mock_get.assert_called_once()
 
     def test_search_ess_deepdive_with_text_value(self):
@@ -2930,7 +2930,7 @@ class TestSearchEssDeepDive:
             "results": [
                 {
                     "fieldValueText": "soil",
-                    "fieldName": "sample_type",
+                    "field_name": "sample_type",
                     "recordCount": 500
                 }
             ],
@@ -3001,7 +3001,7 @@ class TestSearchEssDeepDive:
         mock_response = {
             "results": [
                 {
-                    "fieldName": "temperature",
+                    "field_name": "temperature",
                     "doi": "10.1234/test"
                 }
             ],
@@ -3055,7 +3055,7 @@ class TestGetEssDeepDiveDataset:
             "file_name": "data.csv",
             "fields": [
                 {
-                    "fieldName": "temperature",
+                    "field_name": "temperature",
                     "fieldDefinition": "Temperature measurement",
                     "dataType": "numeric"
                 }
@@ -3128,7 +3128,7 @@ class TestGetEssDeepDiveFile:
             "file_name": "data.csv",
             "fields": [
                 {
-                    "fieldName": "temperature",
+                    "field_name": "temperature",
                     "fieldDefinition": "Temperature measurement",
                     "dataType": "numeric"
                 }
@@ -3157,7 +3157,7 @@ class TestGetEssDeepDiveFile:
         """Test that get_ess_deepdive_file returns same data as get_ess_deepdive_dataset."""
         mock_response = {
             "doi": "doi:10.1234/test",
-            "fields": [{"fieldName": "test"}]
+            "fields": [{"field_name": "test"}]
         }
 
         with patch("essdive_mcp.main.requests.get") as mock_get:
@@ -3183,7 +3183,7 @@ class TestEssDeepDiveFileSummary:
         response = {
             "doi": "doi:10.1234/test",
             "data_file": "dataset.csv",
-            "fields": [{"fieldName": "temperature"}],
+            "fields": [{"field_name": "temperature"}],
             "data_download": {
                 "contentSize": 1000,
                 "encodingFormat": "text/csv",
@@ -3198,6 +3198,8 @@ class TestEssDeepDiveFileSummary:
         assert summary["file_path"] == "dataset.csv"
         assert summary["total_fields"] == 1
         assert summary["field_names"] == ["temperature"]
+        assert summary["download_info"]["content_size_kb"] == 1000
+        assert "content_size_bytes" not in summary["download_info"]
         assert summary["download_info"]["encoding_format"] == "text/csv"
         assert summary["download_info"]["content_url"] == "https://example.org/dataset.csv"
 
@@ -3207,6 +3209,7 @@ class TestEssDeepDiveFileSummary:
             "doi": "doi:10.1234/test",
             "file_name": "legacy.csv",
             "file_path": "legacy/path.csv",
+            "fields": [{"fieldName": "legacy_field"}],
             "data_download": {
                 "contentSize": 1000,
                 "encoding_format": "text/csv",
@@ -3218,6 +3221,7 @@ class TestEssDeepDiveFileSummary:
 
         assert summary["file_name"] == "legacy.csv"
         assert summary["file_path"] == "legacy/path.csv"
+        assert summary["field_names"] == ["legacy_field"]
         assert summary["download_info"]["encoding_format"] == "text/csv"
         assert summary["download_info"]["content_url"] == "https://example.org/legacy.csv"
 

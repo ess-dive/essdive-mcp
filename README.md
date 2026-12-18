@@ -2,6 +2,14 @@
 
 An MCP (Model Context Protocol) server for querying ESS-DIVE datasets and the ESS-DeepDive fusion database from chat-based AI clients such as Claude Code, Codex, VS Code with Copilot Chat, and Goose.
 
+It also comes as a plugin, `essdive`, that installs the server and its Agent Skills in one step in Claude Code, GitHub Copilot CLI, Codex, and Gemini CLI. In Claude Code:
+
+```text
+/plugin install essdive --marketplace ess-dive/essdive-mcp
+```
+
+See [Install as a Plugin](#install-as-a-plugin) for the other clients.
+
 ## Table of Contents
 
 - [Quick Start](#quick-start)
@@ -22,6 +30,8 @@ An MCP (Model Context Protocol) server for querying ESS-DIVE datasets and the ES
 - [License](#license)
 
 ## Quick Start
+
+If you use Claude Code, GitHub Copilot CLI, Codex, or Gemini CLI, the fastest path is the plugin: see [Install as a Plugin](#install-as-a-plugin). It needs only `uv` and one install command.
 
 If you want the fastest path into ESS-DIVE MCP with a desktop app, use Goose Desktop and follow the instructions below. For this quick-start path, you do not need to clone this repository or run `uv sync`. You do still need to paste a command into Goose's extension settings.
 
@@ -207,6 +217,21 @@ gemini extensions install https://github.com/ess-dive/essdive-mcp
 ```
 
 Gemini CLI asks for the optional token when you install; change it later with `gemini extensions config essdive`.
+
+### Check that the plugin works
+
+Start a new session after installing. In Claude Code, Copilot CLI, and Codex, run `/mcp`; the server shows as `essdive-mcp` (in Claude Code, `plugin:essdive:essdive-mcp`). Then try a prompt such as `Find ESS-DIVE datasets about soil carbon.` If the ESS-DIVE tools are missing, see [Troubleshooting](#the-plugin-is-installed-but-the-ess-dive-tools-are-missing).
+
+### Update or remove the plugin
+
+| Client | Update | Remove |
+|---|---|---|
+| Claude Code | `claude plugin marketplace update essdive-mcp`, then `claude plugin update essdive@essdive-mcp` | `claude plugin uninstall essdive@essdive-mcp` |
+| Copilot CLI | `copilot plugin update essdive` | `copilot plugin uninstall essdive` |
+| Codex | `codex plugin marketplace upgrade essdive-mcp`, then update `essdive` in the Codex app | Remove `essdive` in the Codex app; `codex plugin marketplace remove essdive-mcp` drops the catalog |
+| Gemini CLI | `gemini extensions update essdive` | `gemini extensions uninstall essdive` |
+
+Inside a Claude Code session, `/plugin` opens the same options in a menu.
 
 For Copilot CLI and Codex, an ESS-DIVE token is not part of the plugin. If you need authenticated/private-data access there, register the server yourself as shown in [Install and Connect to a Client](#install-and-connect-to-a-client) and pass `ESSDIVE_API_TOKEN` or `--token-file`.
 
@@ -497,7 +522,7 @@ If you need authenticated/private-data access, you can add a token with an envir
 
 ### Claude Code
 
-Register the server:
+The easiest way is the plugin, which registers the server and adds the Agent Skills for you: see [Install as a Plugin](#install-as-a-plugin). To register only the server yourself:
 
 ```bash
 claude mcp add --transport stdio essdive-mcp -- \
@@ -520,7 +545,7 @@ Notes:
 
 ### Codex
 
-Register the server:
+The easiest way is the plugin, which registers the server and adds the Agent Skills for you: see [Install as a Plugin](#install-as-a-plugin). To register only the server yourself:
 
 ```bash
 codex mcp add essdive-mcp -- \
@@ -1100,6 +1125,15 @@ Check:
 2. the server is started
 3. your client is in agent mode if required
 4. if you need private-data access, your token is valid
+
+### The plugin is installed but the ESS-DIVE tools are missing
+
+The plugin starts the server with `uvx`, so `uv` must be installed and on your `PATH` (run `uvx --version` in a terminal to check). The first start downloads the server's Python dependencies, which can take a minute. Then:
+
+1. start a new session, since clients load plugins when a session starts
+2. run `/mcp` and look for `essdive-mcp`; in Claude Code it shows as `plugin:essdive:essdive-mcp`, and `claude mcp list` checks it from a terminal
+3. make sure the plugin is enabled (`claude plugin list`, `copilot plugin list`, or `gemini extensions list`)
+4. do not also register the server by hand under the same name; remove one of the two
 
 ### I get an authentication error
 

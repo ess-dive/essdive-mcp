@@ -85,7 +85,9 @@ from urllib.parse import quote as url_quote
 from uuid import uuid4
 
 from mcp.server.mcpserver import Context, MCPServer
+from mcp.types import ToolAnnotations
 from pydantic import Field
+from essdive_mcp import __version__
 from essdive_mcp import projects as projects_module
 from essdive_mcp.projects import ESSDIVE_PROJECTS
 
@@ -101,8 +103,12 @@ DEFAULT_ESSDIVE_ACCESS_METHOD = "ESS-DIVE API over ESS-DIVE MCP"
 DEFAULT_CROSSREF_ACCESS_METHOD = "Crossref API over ESS-DIVE MCP"
 CROSSREF_WORKS_URL = "https://api.crossref.org/works"
 CROSSREF_USER_AGENT = (
-    "essdive-mcp/0.3.1 (https://github.com/ess-dive/essdive-mcp)"
+    f"essdive-mcp/{__version__} (https://github.com/ess-dive/essdive-mcp)"
 )
+# Every tool only reads. Most reach an outside service (ESS-DIVE, ESS-DeepDive
+# or Crossref); a few work only on their arguments or bundled data.
+EXTERNAL_READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=True)
+LOCAL_READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 T = TypeVar("T")
 SEARCH_DATASETS_DESCRIPTION = """\
 Search for datasets in ESS-DIVE.
@@ -3782,9 +3788,11 @@ def main():
                 pagination_store.clear_all()
 
     # Create the MCP server
-    server = MCPServer("essdive_mcp", lifespan=server_lifespan)
+    server = MCPServer("essdive_mcp", version=__version__, lifespan=server_lifespan)
 
-    def register_tool(name: str) -> Callable[[Callable], Callable]:
+    def register_tool(
+        name: str, annotations: ToolAnnotations = EXTERNAL_READ_ONLY
+    ) -> Callable[[Callable], Callable]:
         """Register a tool whose cleaned docstring is its client-facing description.
 
         The MCP library sends a raw __doc__, which keeps source indentation on
@@ -3792,7 +3800,11 @@ def main():
         """
 
         def decorate(fn: Callable) -> Callable:
-            return server.tool(name=name, description=inspect.getdoc(fn))(fn)
+            return server.tool(
+                name=name,
+                description=inspect.getdoc(fn),
+                annotations=annotations,
+            )(fn)
 
         return decorate
 
@@ -3800,6 +3812,7 @@ def main():
     @server.tool(
         name="search-datasets",
         description=SEARCH_DATASETS_DESCRIPTION,
+        annotations=EXTERNAL_READ_ONLY,
     )
     async def search_datasets(
         query: SearchQueryParam = None,
@@ -4498,7 +4511,7 @@ def main():
                 context=_context_without_none({"handle": handle, "format": format}),
             )
 
-    @register_tool("parse-flmd-file")
+    @register_tool("parse-flmd-file", LOCAL_READ_ONLY)
     async def parse_flmd_file_tool(
         content: Annotated[str, Field(description=(
             "The full text of the FLMD CSV file, including its header row, not "
@@ -4559,7 +4572,7 @@ def main():
                 context={"id": id},
             )
 
-    @register_tool("lookup-project-portal")
+    @register_tool("lookup-project-portal", LOCAL_READ_ONLY)
     def lookup_project_portal_tool(
         query: Annotated[Optional[str], Field(description=(
             "Project acronym, name, or alias. Omit to list projects up to limit."
@@ -4596,7 +4609,7 @@ def main():
                     {"query": query, "limit": limit}),
             )
 
-    @register_tool("coords-to-map-links")
+    @register_tool("coords-to-map-links", LOCAL_READ_ONLY)
     def coords_to_map_links(
         points: Annotated[Optional[List[List[float]]], Field(description=(
             "List of points in LATITUDE-FIRST order, each [lat, lon], e.g. "

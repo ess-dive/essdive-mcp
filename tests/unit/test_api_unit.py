@@ -42,7 +42,10 @@ from essdive_mcp.main import (
     _fetch_crossref_work,
     _looks_like_doi_identifier,
 )
+import asyncio
 import inspect
+import re
+from pathlib import Path
 import pytest
 import sys
 import os
@@ -3825,3 +3828,61 @@ class TestDeepDivePagination:
 
         assert search.call_count == 3
         assert result["total_results_fetched"] == 3
+
+
+LOCAL_TOOLS = {"parse-flmd-file", "lookup-project-portal", "coords-to-map-links"}
+
+
+class TestToolAnnotations:
+    """Clients can only tell that every tool is read-only if it is declared (#57)."""
+
+    def test_every_tool_is_marked_read_only(self):
+        for tool in _all_tools().values():
+            assert tool.annotations is not None, tool.name
+            assert tool.annotations.read_only_hint is True, tool.name
+
+    def test_only_tools_that_reach_an_outside_service_are_open_world(self):
+        tools = _all_tools()
+        assert LOCAL_TOOLS <= set(tools)
+        for name, tool in tools.items():
+            assert tool.annotations.open_world_hint is (name not in LOCAL_TOOLS), name
+
+
+def _pyproject_version():
+    text = (Path(__file__).resolve().parents[2] / "pyproject.toml").read_text()
+    return re.search(r'^version = "([^"]+)"', text, re.MULTILINE).group(1)
+
+
+class TestServerVersion:
+    """pyproject.toml is the one place the version is set (#57)."""
+
+    def test_package_version_comes_from_pyproject(self):
+        import essdive_mcp
+
+        assert essdive_mcp.__version__ == _pyproject_version()
+
+    def test_crossref_user_agent_carries_the_version(self):
+        assert f"essdive-mcp/{_pyproject_version()} " in main_module.CROSSREF_USER_AGENT
+
+    @pytest.mark.asyncio
+    async def test_clients_see_the_server_version(self):
+        from mcp import Client
+
+        captured = {}
+
+        async def capture_server(self):
+            captured["server"] = self
+
+        with patch.object(main_module.MCPServer, "run_stdio_async", capture_server), \
+                patch.object(sys, "argv", ["essdive-mcp"]), \
+                patch.object(main_module, "_resolve_startup_api_token", return_value=None):
+            # main() starts its own event loop, so it cannot run on this one.
+            await asyncio.to_thread(main_module.main)
+
+        # "auto" asks the server to describe itself (server/discover) and then
+        # settles on 2026-07-28. A client pinned to that revision skips the
+        # discovery step, and so never sees the server's details.
+        for mode, protocol in (("auto", "2026-07-28"), ("legacy", "2025-11-25")):
+            async with Client(captured["server"], mode=mode) as client:
+                assert client.protocol_version == protocol, mode
+                assert client.server_info.version == _pyproject_version(), mode

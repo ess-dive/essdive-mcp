@@ -1,0 +1,23 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "essdive",
+  "version": "0.4.0",
+  "description": "Find, cite, and explore ESS-DIVE environmental science datasets and ESS-DeepDive data fields: an MCP server plus four agent skills.",
+  "author": {
+    "name": "J. Harry Caufield",
+    "url": "https://github.com/caufieldjh"
+  },
+  "homepage": "https://github.com/ess-dive/essdive-mcp",
+  "repository": "https://github.com/ess-dive/essdive-mcp",
+  "license": "BSD-3-Clause",
+  "keywords": [
+    "ess-dive",
+    "essdeepdive",
+    "earth-science",
+    "environmental-data",
+    "datasets",
+    "data-citation",
+    "doi",
+    "mcp"
+  ]
+}

@@ -1,49 +1,17 @@
 {
-  "name": "essdive-mcp-skills",
+  "name": "essdive-mcp",
+  "description": "The ESS-DIVE plugin: an MCP server and agent skills for ESS-DIVE dataset search, citation, identifier conversion, and ESS-DeepDive queries.",
   "owner": {
     "name": "J. Harry Caufield",
     "email": "jhc@lbl.gov"
   },
-  "metadata": {
-    "description": "Skills for ESS-DIVE dataset search, citation generation, identifier conversion, and ESS-DeepDive queries",
-    "version": "0.2.5"
-  },
   "plugins": [
     {
-      "name": "essdive-datasets",
-      "description": "Search ESS-DIVE datasets and fetch metadata/permissions",
+      "name": "essdive",
       "source": "./",
-      "strict": false,
-      "skills": [
-        "../.agents/skills/essdive-datasets"
-      ]
-    },
-    {
-      "name": "essdive-data-citations",
-      "description": "Generate consistent ESS-DIVE data citations",
-      "source": "./",
-      "strict": false,
-      "skills": [
-        "../.agents/skills/essdive-data-citations"
-      ]
-    },
-    {
-      "name": "essdive-identifiers",
-      "description": "Convert between ESS-DIVE IDs and DOIs",
-      "source": "./",
-      "strict": false,
-      "skills": [
-        "../.agents/skills/essdive-identifiers"
-      ]
-    },
-    {
-      "name": "essdeepdive",
-      "description": "Query the ESS-DeepDive fusion database",
-      "source": "./",
-      "strict": false,
-      "skills": [
-        "../.agents/skills/essdeepdive"
-      ]
+      "description": "Find, cite, and explore ESS-DIVE environmental science datasets and ESS-DeepDive data fields.",
+      "category": "science",
+      "tags": ["ess-dive", "earth-science", "datasets", "data-citation"]
     }
   ]
 }

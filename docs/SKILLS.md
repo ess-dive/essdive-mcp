@@ -53,7 +53,7 @@ Without the MCP server:
 - some Skill docs include fallback direct API examples
 - behavior depends more on your client's native tools and capabilities
 
-The shared project reference file lives at [`../.agents/skills/references/essdive_projects.yaml`](../.agents/skills/references/essdive_projects.yaml).
+The shared project reference file lives at [`../skills/references/essdive_projects.yaml`](../skills/references/essdive_projects.yaml).
 
 ## Available Skills
 
@@ -61,7 +61,7 @@ The shared project reference file lives at [`../.agents/skills/references/essdiv
 
 Search ESS-DIVE datasets with keyword, temporal, and geographic filters; fetch metadata, version history, and permissions; and parse FLMD CSV content.
 
-See [`../.agents/skills/essdive-datasets/SKILL.md`](../.agents/skills/essdive-datasets/SKILL.md).
+See [`../skills/essdive-datasets/SKILL.md`](../skills/essdive-datasets/SKILL.md).
 
 This Skill also covers a two-step search pattern for dataset metadata fields that are not native `/packages` query params, such as `variableMeasured`, `measurementTechnique`, `funder`, `creator.affiliation`, and file-level distribution metadata.
 
@@ -95,7 +95,7 @@ Because this filtering happens after the initial API search, `page_size` and `ro
 
 Convert between ESS-DIVE dataset IDs and DOIs.
 
-See [`../.agents/skills/essdive-identifiers/SKILL.md`](../.agents/skills/essdive-identifiers/SKILL.md).
+See [`../skills/essdive-identifiers/SKILL.md`](../skills/essdive-identifiers/SKILL.md).
 
 ### `essdive-data-citations`
 
@@ -107,13 +107,13 @@ guides agents to reuse the API-provided top-level `citation` field from
 DOIs, the Skill tells agents to preserve the warning and use Crossref-derived
 citation metadata when available.
 
-See [`../.agents/skills/essdive-data-citations/SKILL.md`](../.agents/skills/essdive-data-citations/SKILL.md).
+See [`../skills/essdive-data-citations/SKILL.md`](../skills/essdive-data-citations/SKILL.md).
 
 ### `essdeepdive`
 
 Query the ESS-DeepDive fusion database for fields and file metadata.
 
-See [`../.agents/skills/essdeepdive/SKILL.md`](../.agents/skills/essdeepdive/SKILL.md).
+See [`../skills/essdeepdive/SKILL.md`](../skills/essdeepdive/SKILL.md).
 
 ### Shared mapping helper
 
@@ -121,15 +121,14 @@ The dataset, identifier, and ESS-DeepDive Skills also reference
 `coords-to-map-links` for turning points or bounding boxes into links for tools
 such as geojson.io and OpenStreetMap.
 
-## Install In Claude Code
+## Install In Claude Code, Copilot CLI, Codex, or Gemini CLI
 
-Register the local marketplace:
+The Skills ship in the `essdive` plugin together with the MCP server they use.
+See [Install as a Plugin](../README.md#install-as-a-plugin). In Claude Code:
 
-```bash
-/plugin marketplace add ./.claude-plugin/marketplace.json
+```text
+/plugin install essdive --marketplace ess-dive/essdive-mcp
 ```
-
-Then install one or more ESS-DIVE Skills from that marketplace.
 
 ## Install In Codex
 

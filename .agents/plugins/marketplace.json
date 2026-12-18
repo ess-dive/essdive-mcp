@@ -1,0 +1,20 @@
+{
+  "name": "essdive-mcp",
+  "interface": {
+    "displayName": "ESS-DIVE"
+  },
+  "plugins": [
+    {
+      "name": "essdive",
+      "source": {
+        "source": "local",
+        "path": "./"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Research"
+    }
+  ]
+}

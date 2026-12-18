@@ -13,7 +13,7 @@ RUN pip install --no-cache-dir uv
 
 COPY pyproject.toml uv.lock README.md /app/
 COPY src /app/src
-COPY .agents /app/.agents
+COPY skills /app/skills
 
 RUN uv sync --frozen --no-dev
 

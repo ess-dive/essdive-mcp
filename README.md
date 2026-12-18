@@ -5,6 +5,7 @@ An MCP (Model Context Protocol) server for querying ESS-DIVE datasets and the ES
 ## Table of Contents
 
 - [Quick Start](#quick-start)
+- [Install as a Plugin](#install-as-a-plugin)
 - [What This Project Is](#what-this-project-is)
 - [If You Are New to MCP and Skills](#if-you-are-new-to-mcp-and-skills)
 - [Getting Started](#getting-started)
@@ -167,6 +168,49 @@ These links will allow you to view the specified coordinates on the respective m
 ```
 
 If you want a fuller manual setup, more client options, or more example queries, continue with the rest of this README.
+
+## Install as a Plugin
+
+This repository is also a plugin, `essdive`, for Claude Code, GitHub Copilot CLI, Codex, and Gemini CLI. One install brings both the ESS-DIVE MCP server and the four [Agent Skills](#agent-skills). The only prerequisite is `uv` (see [Getting Started](#getting-started)), which the plugin uses to start the server.
+
+**Claude Code** (in a session):
+
+```text
+/plugin install essdive --marketplace ess-dive/essdive-mcp
+```
+
+On Claude Code older than 2.1.275, add the catalog first and then install from it:
+
+```text
+/plugin marketplace add ess-dive/essdive-mcp
+/plugin install essdive@essdive-mcp
+```
+
+Claude Code asks for an optional ESS-DIVE API token when you install. Leave it blank for public data; set it later with `/plugin configure essdive@essdive-mcp`. The token is stored in Claude Code's credential store, not in a settings file.
+
+**GitHub Copilot CLI**:
+
+```bash
+copilot plugin install ess-dive/essdive-mcp
+```
+
+**Codex**: add the catalog, then install `essdive` from the plugin list in the Codex app:
+
+```bash
+codex plugin marketplace add ess-dive/essdive-mcp
+```
+
+**Gemini CLI**:
+
+```bash
+gemini extensions install https://github.com/ess-dive/essdive-mcp
+```
+
+Gemini CLI asks for the optional token when you install; change it later with `gemini extensions config essdive`.
+
+For Copilot CLI and Codex, an ESS-DIVE token is not part of the plugin. If you need authenticated/private-data access there, register the server yourself as shown in [Install and Connect to a Client](#install-and-connect-to-a-client) and pass `ESSDIVE_API_TOKEN` or `--token-file`.
+
+The plugin starts the server from its own installed copy, so the server and the Skills are always the same version. The plugin files are `plugin.json` and `mcp.json` ([Agent Plugins](https://agent-plugins.org) 1.0.0, read by Copilot CLI and Codex), `.claude-plugin/plugin.json` (Claude Code), and `gemini-extension.json` (Gemini CLI); the catalogs are `.claude-plugin/marketplace.json` and `.agents/plugins/marketplace.json`.
 
 ## What This Project Is
 
@@ -860,10 +904,10 @@ Goose's official Skills guide is here:
 
 - <https://goose-docs.ai/docs/guides/context-engineering/using-skills/>
 
-For the easiest install, copy this repository's Skill tree into one of Goose's standard Skill locations:
+For the easiest install, copy the contents of this repository's `skills/` folder into one of Goose's standard Skill locations:
 
 ```text
-.agents/skills/
+skills/
   essdive-datasets/SKILL.md
   essdive-identifiers/SKILL.md
   essdive-data-citations/SKILL.md
@@ -878,11 +922,11 @@ That means either:
 
 If you prefer to create the files manually, create these directories and then copy-paste the contents from this repository:
 
-- [SKILL.md](/home/harry/essdive-mcp/.agents/skills/essdive-datasets/SKILL.md)
-- [SKILL.md](/home/harry/essdive-mcp/.agents/skills/essdive-identifiers/SKILL.md)
-- [SKILL.md](/home/harry/essdive-mcp/.agents/skills/essdive-data-citations/SKILL.md)
-- [SKILL.md](/home/harry/essdive-mcp/.agents/skills/essdeepdive/SKILL.md)
-- [essdive_projects.yaml](/home/harry/essdive-mcp/.agents/skills/references/essdive_projects.yaml)
+- [essdive-datasets/SKILL.md](skills/essdive-datasets/SKILL.md)
+- [essdive-identifiers/SKILL.md](skills/essdive-identifiers/SKILL.md)
+- [essdive-data-citations/SKILL.md](skills/essdive-data-citations/SKILL.md)
+- [essdeepdive/SKILL.md](skills/essdeepdive/SKILL.md)
+- [references/essdive_projects.yaml](skills/references/essdive_projects.yaml)
 
 After copying the files:
 
@@ -892,19 +936,13 @@ After copying the files:
 
 These Skills work best when paired with the ESS-DIVE MCP setup described earlier in this README, because then Goose can call the ESS-DIVE MCP tools directly. Without the MCP server, the Skills may still help Goose structure ESS-DIVE-related tasks, but behavior depends more on Goose's native tools and fallback API usage.
 
-### Install Skills in Claude Code
+### Install Skills in Claude Code, Copilot CLI, Codex, or Gemini CLI
 
-Register the local marketplace:
+Install the `essdive` plugin as described in [Install as a Plugin](#install-as-a-plugin). It brings all four Skills along with the MCP server they use.
 
-```bash
-/plugin marketplace add ./.claude-plugin/marketplace.json
-```
+### Install Skills in Codex without the plugin
 
-Then install the Skill you want from that marketplace.
-
-### Install Skills in Codex
-
-Use the helper script:
+To use the Skills from a local clone instead, use the helper script:
 
 ```bash
 ./scripts/install_codex_skills.sh

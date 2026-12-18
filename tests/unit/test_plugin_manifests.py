@@ -111,3 +111,16 @@ def test_catalogs_list_the_plugin_from_the_repository_root(relative):
     path = source if isinstance(source, str) else source["path"]
     assert path == "./"
     assert ".." not in json.dumps(catalog)
+
+
+def test_claude_plugin_icon_meets_the_directory_rules():
+    # The directory wants a square PNG or JPEG, 512 to 2048 px a side, under 2 MB.
+    relative = _load(".claude-plugin/plugin.json")["icon"]
+    icon = ROOT / relative
+    data = icon.read_bytes()
+    assert data[:8] == b"\x89PNG\r\n\x1a\n"
+    width = int.from_bytes(data[16:20], "big")
+    height = int.from_bytes(data[20:24], "big")
+    assert width == height
+    assert 512 <= width <= 2048
+    assert len(data) < 2 * 1024 * 1024

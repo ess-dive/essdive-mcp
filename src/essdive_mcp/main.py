@@ -148,8 +148,17 @@ LOCAL_FILTER_NOTE = (
 
 # Tool parameters that several tools share, so their rules cannot drift apart.
 DATASET_ID_FORMAT = (
-    "Use an ESS-DIVE dataset ID (ess-dive-...) or a DOI with its prefix "
-    "(doi:10.xxxx/...). A bare 10.xxxx/... DOI is not found."
+    "An ESS-DIVE dataset ID (ess-dive-...) or a DOI, written as 10.xxxx/..., "
+    "doi:10.xxxx/..., or a https://doi.org/ link."
+)
+# Link forms a DOI may arrive in, all reduced to doi:10.xxxx/... before use.
+DOI_URL_PREFIXES = (
+    "https://doi.org/",
+    "http://doi.org/",
+    "https://dx.doi.org/",
+    "http://dx.doi.org/",
+    "doi.org/",
+    "dx.doi.org/",
 )
 DatasetIdParam = Annotated[str, Field(description=DATASET_ID_FORMAT)]
 ResultFormatParam = Annotated[str, Field(
@@ -206,7 +215,10 @@ VersionsHandleParam = Annotated[Optional[str], Field(description=(
     "the most recent request in this session."
 ))]
 DeepDiveDoiParam = Annotated[str, Field(
-    description="The dataset DOI, with or without the doi: prefix."
+    description=(
+        "The dataset DOI, written as 10.xxxx/..., doi:10.xxxx/..., or a "
+        "https://doi.org/ link."
+    )
 )]
 DeepDiveFilePathParam = Annotated[str, Field(description=(
     "The data_file value from a search-ess-deepdive result, e.g. 'data.csv' or "
@@ -1687,7 +1699,7 @@ def _looks_like_doi_identifier(identifier: Optional[str]) -> bool:
     text = sanitize_tsv_field(identifier)
     if not text:
         return False
-    for prefix in ("https://doi.org/", "http://doi.org/", "doi.org/", "doi:"):
+    for prefix in (*DOI_URL_PREFIXES, "doi:"):
         if text.lower().startswith(prefix):
             text = text[len(prefix):]
             break
@@ -1773,14 +1785,8 @@ def _citation_doi(dataset: Dict[str, Any], package: Dict[str, Any]) -> Optional[
         text = sanitize_tsv_field(value)
         if not text:
             continue
-        doi_prefixes = (
-            "doi:",
-            "10.",
-            "https://doi.org/",
-            "http://doi.org/",
-            "doi.org/",
-        )
-        if text.startswith(doi_prefixes):
+        doi_prefixes = ("doi:", "10.", *DOI_URL_PREFIXES)
+        if text.lower().startswith(doi_prefixes):
             return _normalize_doi(text)
     return None
 
@@ -2549,7 +2555,13 @@ class ESSDiveClient:
         return self.headers
 
     def _package_url(self, identifier: str, suffix: str = "") -> str:
-        """Build a package endpoint URL for a dataset identifier."""
+        """Build a package endpoint URL for a dataset identifier.
+
+        The API finds a DOI only in its doi:10.xxxx/... form, so DOIs written
+        any other way are converted first. ESS-DIVE IDs pass through unchanged.
+        """
+        if _looks_like_doi_identifier(identifier):
+            identifier = _normalize_doi(identifier)
         encoded_identifier = quote(identifier, safe="")
         return f"{self.BASE_URL}/packages/{encoded_identifier}{suffix}"
 
@@ -3336,12 +3348,10 @@ def _normalize_doi(identifier: str) -> str:
     lowered = identifier.lower()
 
     # Remove common DOI URL prefixes
-    if lowered.startswith("https://doi.org/"):
-        identifier = identifier[len("https://doi.org/"):]
-    elif lowered.startswith("http://doi.org/"):
-        identifier = identifier[len("http://doi.org/"):]
-    elif lowered.startswith("doi.org/"):
-        identifier = identifier[len("doi.org/"):]
+    for prefix in DOI_URL_PREFIXES:
+        if lowered.startswith(prefix):
+            identifier = identifier[len(prefix):]
+            break
 
     # Add doi: prefix if not present
     if identifier.lower().startswith("doi:"):
@@ -3578,7 +3588,8 @@ def get_ess_deepdive_dataset(doi: str, file_path: str) -> Dict[str, Any]:
     Get detailed field information for a specific dataset file in ESS-DeepDive.
 
     Args:
-        doi: The DOI of the dataset (must include 'doi:' prefix, format: doi:10.xxxx/...)
+        doi: The DOI of the dataset, as 10.xxxx/..., doi:10.xxxx/..., or a
+            https://doi.org/ link
         file_path: The dataset file path
 
     Returns:
@@ -3588,9 +3599,8 @@ def get_ess_deepdive_dataset(doi: str, file_path: str) -> Dict[str, Any]:
         >>> get_ess_deepdive_dataset("10.15485/2453885", "dataset.zip/data.csv")
         {...}
     """
-    # Ensure DOI has the correct format
-    if not doi.startswith("doi:"):
-        doi = f"doi:{doi}"
+    # The API accepts only the doi:10.xxxx/... form in the path.
+    doi = _normalize_doi(doi)
 
     # Construct the URL with the doi:file_path format
     url = f"{ESS_DEEPDIVE_BASE_URL}/{doi}:{file_path}"

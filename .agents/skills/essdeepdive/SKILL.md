@@ -94,7 +94,7 @@ coords-to-map-links with points=[[38.9219, -106.9490]] and zoom=12
 ## Notes
 
 - `row_start` is 1-based. Use `max_pages` for automatic pagination.
-- `doi` may be provided as `10.xxxx/...` or `doi:10.xxxx/...`.
+- `doi` may be provided as `10.xxxx/...`, `doi:10.xxxx/...`, or a `https://doi.org/` link.
 - When a user asks for citable sources, report dataset-level citations with `generate-data-citation` using the DOI from ESS-DeepDive results.
 - Use `ids` on `generate-data-citation` when citing multiple linked ESS-DIVE dataset DOIs from ESS-DeepDive results.
 - Do not cite individual ESS-DeepDive field records as if they were standalone datasets; cite the linked ESS-DIVE dataset DOI.

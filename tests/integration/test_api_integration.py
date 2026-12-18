@@ -1,5 +1,6 @@
 """Integration tests that call live ESS-DIVE / ESS-DeepDive APIs."""
 
+import asyncio
 from typing import Any
 
 import pytest
@@ -446,3 +447,27 @@ def test_essdeepdive_malformed_dataset_file_inputs_raise_http_error(
                 doi=bad_input["doi"],
                 file_path=bad_input["file_path"],
             )
+
+
+@pytest.mark.parametrize("identifier", [
+    "10.15485/2453885",
+    "https://doi.org/10.15485/2453885",
+    "https://dx.doi.org/10.15485/2453885",
+])
+def test_every_doi_form_finds_the_same_dataset_live(identifier: str):
+    """The API finds DOIs only as doi:10.xxxx/..., so other forms are converted (#58)."""
+    client = ESSDiveClient()
+
+    expected = asyncio.run(client.get_dataset("doi:10.15485/2453885"))
+    found = asyncio.run(client.get_dataset(identifier))
+    versions = asyncio.run(client.get_dataset_versions(identifier, page_size=1))
+
+    assert found["id"] == expected["id"]
+    assert versions["total"] >= 1
+
+
+def test_deepdive_accepts_a_doi_link_live():
+    response = get_ess_deepdive_file(
+        "https://doi.org/10.15485/2587853", "NExpt_ESSDIVE_Datafile.csv"
+    )
+    assert response["doi"] == "doi:10.15485/2587853"

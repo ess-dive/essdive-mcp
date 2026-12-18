@@ -1563,8 +1563,8 @@ def _load_projects() -> List[Dict[str, Any]]:
         for key in (
             "mule_id",
             "mule_url",
-            "sponsor_program_url",
-            "project_type_url",
+            "sponsor_program",
+            "project_type",
         ):
             if item.get(key):
                 project[key] = item[key]

@@ -111,15 +111,28 @@ def _append_alias(project: dict[str, Any], alias: str) -> None:
     project["aliases"] = _unique_strings([*aliases, alias])
 
 
+# Registry values that say nothing, so they are left out.
+MULE_PLACEHOLDER_VALUES = {"", "N/A", "Unknown"}
+# Mule used to return links for the sponsor program and project type. Those
+# links now need a Mule login, and the registry returns names instead.
+LEGACY_LINK_KEYS = ("sponsor_program_url", "project_type_url")
+
+
 def _copy_mule_metadata(target: dict[str, Any], mule_project: dict[str, Any]) -> None:
-    metadata = {
+    identifiers = {
         "mule_id": _ascii_text(mule_project.get("id")),
         "mule_url": _ascii_text(mule_project.get("url")),
-        "sponsor_program_url": _ascii_text(mule_project.get("sponsor_program")),
-        "project_type_url": _ascii_text(mule_project.get("project_type")),
     }
-    for key, value in metadata.items():
+    for key, value in identifiers.items():
         if value and not target.get(key):
+            target[key] = value
+
+    # The registry is the source for these, so take its current value.
+    for key in ("sponsor_program", "project_type"):
+        value = _ascii_text(mule_project.get(key))
+        if value in MULE_PLACEHOLDER_VALUES:
+            target.pop(key, None)
+        else:
             target[key] = value
 
 
@@ -151,6 +164,9 @@ def merge_projects(
 ) -> tuple[list[dict[str, Any]], int, int]:
     """Merge Mule projects into curated references, returning merged, added, enriched."""
     merged = list(current_projects)
+    for project in merged:
+        for key in LEGACY_LINK_KEYS:
+            project.pop(key, None)
     key_to_project: dict[str, dict[str, Any]] = {}
 
     for project in merged:

@@ -78,13 +78,14 @@ from threading import RLock
 from time import monotonic
 import requests
 from io import StringIO
-from typing import Annotated, Dict, List, Optional, Any, Union, Awaitable, Callable, TypeVar
+from typing import Annotated, Dict, List, NoReturn, Optional, Any, Union, Awaitable, Callable, TypeVar
 import httpx
 from urllib.parse import quote
 from urllib.parse import quote as url_quote
 from uuid import uuid4
 
 from mcp.server.mcpserver import Context, MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 from essdive_mcp import projects as projects_module
 from essdive_mcp.projects import ESSDIVE_PROJECTS
@@ -362,13 +363,19 @@ def _build_tool_error_payload(
     return payload
 
 
-def _tool_error_response(
+def _raise_tool_error(
     operation: str,
     exc: BaseException,
     verbose: bool = False,
     context: Optional[Dict[str, Any]] = None,
-) -> str:
-    """Log and serialize a standard tool error response as JSON."""
+) -> NoReturn:
+    """Log a tool failure and raise it as a ToolError carrying the JSON payload.
+
+    A ToolError marks the result as an error (isError) so clients can tell it
+    from a success, and its message reaches the client unchanged. The message
+    of any other exception is withheld from the client, so failures must not
+    escape as anything else.
+    """
     payload = _build_tool_error_payload(
         operation, exc, verbose=verbose, context=context)
     if verbose:
@@ -376,7 +383,7 @@ def _tool_error_response(
     else:
         LOGGER.error("Tool %s failed: %s", operation,
                      payload["error"]["message"])
-    return json.dumps(payload, indent=2)
+    raise ToolError(json.dumps(payload, indent=2)) from exc
 
 
 def _context_without_none(context: Dict[str, Any]) -> Dict[str, Any]:
@@ -3961,7 +3968,7 @@ def main():
             return _render_formatted_output(formatted, format)
 
         except Exception as exc:
-            return _tool_error_response(
+            _raise_tool_error(
                 "search-datasets",
                 exc,
                 verbose=verbose_mode,
@@ -4035,7 +4042,7 @@ def main():
             formatted = client.format_results(result, format_type)
             return _render_formatted_output(formatted, format_type)
         except Exception as exc:
-            return _tool_error_response(
+            _raise_tool_error(
                 "next-search-page",
                 exc,
                 verbose=verbose_mode,
@@ -4081,7 +4088,7 @@ def main():
             formatted = client.format_results(result, format_type)
             return _render_formatted_output(formatted, format_type)
         except Exception as exc:
-            return _tool_error_response(
+            _raise_tool_error(
                 "previous-search-page",
                 exc,
                 verbose=verbose_mode,
@@ -4111,7 +4118,7 @@ def main():
             return str(formatted)
 
         except Exception as exc:
-            return _tool_error_response(
+            _raise_tool_error(
                 "get-dataset",
                 exc,
                 verbose=verbose_mode,
@@ -4272,7 +4279,7 @@ def main():
             else:
                 raise ValueError("Provide id, ids, or dataset_metadata.")
         except Exception as exc:
-            return _tool_error_response(
+            _raise_tool_error(
                 "generate-data-citation",
                 exc,
                 verbose=verbose_mode,
@@ -4322,7 +4329,7 @@ def main():
             result = await client.get_dataset_status(id)
             return json.dumps(result, indent=2)
         except Exception as exc:
-            return _tool_error_response(
+            _raise_tool_error(
                 "get-dataset-status",
                 exc,
                 verbose=verbose_mode,
@@ -4386,7 +4393,7 @@ def main():
             return _render_formatted_output(formatted, format)
 
         except Exception as exc:
-            return _tool_error_response(
+            _raise_tool_error(
                 "get-dataset-versions",
                 exc,
                 verbose=verbose_mode,
@@ -4442,7 +4449,7 @@ def main():
             formatted = client.format_dataset_versions(result, format_type)
             return _render_formatted_output(formatted, format_type)
         except Exception as exc:
-            return _tool_error_response(
+            _raise_tool_error(
                 "next-dataset-versions-page",
                 exc,
                 verbose=verbose_mode,
@@ -4491,7 +4498,7 @@ def main():
             formatted = client.format_dataset_versions(result, format_type)
             return _render_formatted_output(formatted, format_type)
         except Exception as exc:
-            return _tool_error_response(
+            _raise_tool_error(
                 "previous-dataset-versions-page",
                 exc,
                 verbose=verbose_mode,
@@ -4522,7 +4529,7 @@ def main():
             file_descriptions = parse_flmd_file(content)
             return json.dumps(file_descriptions, indent=2)
         except Exception as exc:
-            return _tool_error_response(
+            _raise_tool_error(
                 "parse-flmd-file",
                 exc,
                 verbose=verbose_mode,
@@ -4552,7 +4559,7 @@ def main():
             result = await client.get_dataset_permissions(id)
             return json.dumps(result, indent=2)
         except Exception as exc:
-            return _tool_error_response(
+            _raise_tool_error(
                 "get-dataset-permissions",
                 exc,
                 verbose=verbose_mode,
@@ -4588,7 +4595,7 @@ def main():
             result = search_projects(query=query, limit=limit)
             return json.dumps(result, indent=2)
         except Exception as exc:
-            return _tool_error_response(
+            _raise_tool_error(
                 "lookup-project-portal",
                 exc,
                 verbose=verbose_mode,
@@ -4709,7 +4716,7 @@ def main():
 
             return json.dumps(response, indent=2)
         except Exception as exc:
-            return _tool_error_response(
+            _raise_tool_error(
                 "coords-to-map-links",
                 exc,
                 verbose=verbose_mode,
@@ -4752,7 +4759,7 @@ def main():
                 indent=2,
             )
         except Exception as exc:
-            return _tool_error_response(
+            _raise_tool_error(
                 "doi-to-essdive-id",
                 exc,
                 verbose=verbose_mode,
@@ -4789,7 +4796,7 @@ def main():
                 indent=2,
             )
         except Exception as exc:
-            return _tool_error_response(
+            _raise_tool_error(
                 "essdive-id-to-doi",
                 exc,
                 verbose=verbose_mode,
@@ -4886,7 +4893,7 @@ def main():
             )
             return json.dumps(result, indent=2)
         except Exception as exc:
-            return _tool_error_response(
+            _raise_tool_error(
                 "search-ess-deepdive",
                 exc,
                 verbose=verbose_mode,
@@ -4933,7 +4940,7 @@ def main():
             result = get_ess_deepdive_dataset(doi=doi, file_path=file_path)
             return json.dumps(result, indent=2)
         except Exception as exc:
-            return _tool_error_response(
+            _raise_tool_error(
                 "get-ess-deepdive-dataset",
                 exc,
                 verbose=verbose_mode,
@@ -4986,7 +4993,7 @@ def main():
 
             return json.dumps(result, indent=2)
         except Exception as exc:
-            return _tool_error_response(
+            _raise_tool_error(
                 "get-ess-deepdive-file",
                 exc,
                 verbose=verbose_mode,

@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CODEX_SKILLS_DIR="${CODEX_HOME:-$HOME/.codex}/skills"
-SOURCE_SKILLS_DIR="$ROOT_DIR/.agents/skills"
+SOURCE_SKILLS_DIR="$ROOT_DIR/skills"
 
 SKILLS=(
   essdive-datasets

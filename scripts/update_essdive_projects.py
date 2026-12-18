@@ -16,7 +16,7 @@ import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_SOURCE_URL = "https://mule.ess-dive.lbl.gov/api/v1/project/?format=json"
-DEFAULT_YAML_PATH = REPO_ROOT / ".agents" / "skills" / "references" / "essdive_projects.yaml"
+DEFAULT_YAML_PATH = REPO_ROOT / "skills" / "references" / "essdive_projects.yaml"
 DEFAULT_PYTHON_PATH = REPO_ROOT / "src" / "essdive_mcp" / "projects.py"
 
 
@@ -222,7 +222,7 @@ def _write_python(projects: list[dict[str, Any]], path: Path) -> None:
     lines = [
         '"""Shared ESS-DIVE project reference data bundled with the MCP package.',
         "",
-        "Generated from .agents/skills/references/essdive_projects.yaml by",
+        "Generated from skills/references/essdive_projects.yaml by",
         "scripts/update_essdive_projects.py.",
         '"""',
         "",

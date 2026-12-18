@@ -1,6 +1,6 @@
 """Shared ESS-DIVE project reference data bundled with the MCP package.
 
-Generated from .agents/skills/references/essdive_projects.yaml by
+Generated from skills/references/essdive_projects.yaml by
 scripts/update_essdive_projects.py.
 """
 

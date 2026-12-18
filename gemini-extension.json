@@ -1,0 +1,19 @@
+{
+  "name": "essdive",
+  "version": "0.4.0",
+  "description": "Find, cite, and explore ESS-DIVE environmental science datasets and ESS-DeepDive data fields: an MCP server plus four agent skills.",
+  "mcpServers": {
+    "essdive-mcp": {
+      "command": "uvx",
+      "args": ["--from", "${extensionPath}", "essdive-mcp"]
+    }
+  },
+  "settings": [
+    {
+      "name": "ESS-DIVE API token",
+      "description": "Optional. Needed only for private or embargoed datasets; leave blank for public data.",
+      "envVar": "ESSDIVE_API_TOKEN",
+      "sensitive": true
+    }
+  ]
+}

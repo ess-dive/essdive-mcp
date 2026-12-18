@@ -5,38 +5,20 @@ description: Generate consistent ESS-DIVE data citations with repository, projec
 
 # Setup (once)
 
-Run the MCP server locally:
+This skill uses the tools of the ESS-DIVE MCP server. If you installed the
+`essdive` plugin, the server comes with it and nothing more is needed.
+
+Otherwise, add the server to your agent as a stdio MCP server. It needs `uv`
+(https://docs.astral.sh/uv/). For example, in Claude Code:
 
 ```bash
-uv run python src/essdive_mcp/main.py
+claude mcp add --transport stdio essdive-mcp -- uvx --from git+https://github.com/ess-dive/essdive-mcp essdive-mcp
 ```
 
-If you need authenticated/private-data access, provide a token explicitly:
-
-```bash
-uv run python src/essdive_mcp/main.py --token YOUR_ESS_DIVE_TOKEN_HERE
-```
-
-Or provide the token via a file:
-
-```bash
-uv run python src/essdive_mcp/main.py --token-file /path/to/token.txt
-```
-
-Note: the environment variable name is `ESSDIVE_API_TOKEN` (no underscore
-between ESS and DIVE).
-
-Register with Claude Code (stdio transport):
-
-```bash
-claude mcp add --transport stdio essdive-mcp -- uv run python ./src/essdive_mcp/main.py
-```
-
-If you need authenticated/private-data access, add a token:
-
-```bash
-claude mcp add --transport stdio essdive-mcp --env ESSDIVE_API_TOKEN=YOUR_ESS_DIVE_TOKEN_HERE -- uv run python ./src/essdive_mcp/main.py
-```
+Public datasets need no token. For authenticated/private-data access, give the
+server an ESS-DIVE API token in the environment variable `ESSDIVE_API_TOKEN`
+(no underscore between ESS and DIVE), or pass `--token-file /path/to/token.txt`.
+The plugin asks for the token when you install it in Claude Code or Gemini CLI.
 
 # Tools
 

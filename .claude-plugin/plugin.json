@@ -1,0 +1,48 @@
+{
+  "name": "essdive",
+  "displayName": "ESS-DIVE",
+  "version": "0.4.0",
+  "description": "Find, cite, and explore ESS-DIVE environmental science datasets and ESS-DeepDive data fields: an MCP server plus four agent skills.",
+  "icon": "./assets/icon.png",
+  "author": {
+    "name": "J. Harry Caufield",
+    "url": "https://github.com/caufieldjh"
+  },
+  "homepage": "https://github.com/ess-dive/essdive-mcp",
+  "repository": "https://github.com/ess-dive/essdive-mcp",
+  "documentationUrl": "https://github.com/ess-dive/essdive-mcp#readme",
+  "supportUrl": "https://github.com/ess-dive/essdive-mcp/issues",
+  "license": "BSD-3-Clause",
+  "keywords": [
+    "ess-dive",
+    "essdeepdive",
+    "earth-science",
+    "environmental-data",
+    "datasets",
+    "data-citation",
+    "doi",
+    "mcp"
+  ],
+  "mcpServers": {
+    "essdive-mcp": {
+      "command": "uvx",
+      "args": [
+        "--from",
+        "${CLAUDE_PLUGIN_ROOT}",
+        "essdive-mcp"
+      ],
+      "env": {
+        "ESSDIVE_API_TOKEN": "${user_config.essdive_api_token}"
+      }
+    }
+  },
+  "userConfig": {
+    "essdive_api_token": {
+      "type": "string",
+      "title": "ESS-DIVE API token (optional)",
+      "description": "Needed only for private or embargoed datasets. Leave blank for public data. Get one from your ESS-DIVE account settings.",
+      "sensitive": true,
+      "required": false
+    }
+  }
+}

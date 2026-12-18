@@ -3222,6 +3222,64 @@ class TestGetEssDeepDiveDataset:
             assert url.count("doi:") == 1
 
 
+    def test_get_ess_deepdive_dataset_accepts_a_doi_link(self):
+        """A pasted https://doi.org/ link must reach the API as doi:10.xxxx/..."""
+        with patch("essdive_mcp.main.requests.get") as mock_get:
+            mock_get.return_value = Mock(
+                json=Mock(return_value={"doi": "doi:10.1234/test", "fields": []}),
+                raise_for_status=Mock(),
+            )
+
+            get_ess_deepdive_dataset("https://doi.org/10.1234/test", "data.csv")
+
+            assert mock_get.call_args[0][0].endswith("/doi:10.1234/test:data.csv")
+
+
+class TestPackageUrlIdentifiers:
+    """The Dataset API finds a DOI only as doi:10.xxxx/... (#58)."""
+
+    EXPECTED = "https://api.ess-dive.lbl.gov/packages/doi%3A10.15485%2F2453885"
+
+    @pytest.mark.parametrize("identifier", [
+        "doi:10.15485/2453885",
+        "DOI:10.15485/2453885",
+        "10.15485/2453885",
+        " 10.15485/2453885 ",
+        "https://doi.org/10.15485/2453885",
+        "http://doi.org/10.15485/2453885",
+        "https://dx.doi.org/10.15485/2453885",
+        "doi.org/10.15485/2453885",
+    ])
+    def test_every_doi_form_reaches_the_api_as_doi_prefix(self, identifier):
+        assert ESSDiveClient()._package_url(identifier) == self.EXPECTED
+
+    @pytest.mark.parametrize("identifier", [
+        "ess-dive-9ea5fe57db73c90-20241024T093714082510",
+        "ess-dive-9727d2718c0d1d3-20230504T212419449020",
+    ])
+    def test_essdive_ids_pass_through_unchanged(self, identifier):
+        assert ESSDiveClient()._package_url(identifier, "/versions") == (
+            f"https://api.ess-dive.lbl.gov/packages/{identifier}/versions"
+        )
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("method, suffix", [
+        ("get_dataset", ""),
+        ("get_dataset_versions", "/versions"),
+        ("get_dataset_status", "/status"),
+        ("get_dataset_permissions", "/share"),
+    ])
+    async def test_every_dataset_lookup_converts_a_bare_doi(self, method, suffix):
+        response = Mock(json=Mock(return_value={}), raise_for_status=Mock())
+        with patch("essdive_mcp.main.httpx.AsyncClient") as client_class:
+            http_client = client_class.return_value.__aenter__.return_value
+            http_client.get = AsyncMock(return_value=response)
+
+            await getattr(ESSDiveClient(), method)("10.15485/2453885")
+
+            assert http_client.get.call_args[0][0] == f"{self.EXPECTED}{suffix}"
+
+
 class TestGetEssDeepDiveFile:
     """Tests for the get_ess_deepdive_file function."""
 
@@ -3383,11 +3441,21 @@ class TestToolSchemas:
             properties = tools[tool].input_schema["properties"]
             return properties[parameter]["description"]
 
-        assert "bare" in description("get-dataset", "id")
-        assert "bare" in description("generate-data-citation", "id")
         assert "maximum 10" in description("get-dataset-versions", "page_size")
         assert "LATITUDE-FIRST" in description("coords-to-map-links", "bbox")
         assert "LATITUDE-FIRST" in description("coords-to-map-links", "points")
+
+    def test_dataset_ids_accept_every_doi_form(self):
+        """Every DOI form works now, so no description should warn against one."""
+        tools = _all_tools()
+        for tool, parameter in (
+            ("get-dataset", "id"),
+            ("generate-data-citation", "id"),
+            ("get-ess-deepdive-file", "doi"),
+        ):
+            text = tools[tool].input_schema["properties"][parameter]["description"]
+            assert "https://doi.org/" in text, tool
+            assert "not found" not in text, tool
 
     def test_token_requirements_are_stated(self):
         tools = _all_tools()
